@@ -19,3 +19,7 @@ data/coco/
 .DS_Store
 .idea/
 .vscode/
+
+# demo 노트북이 읽는 COCO 데이터 (링크로 연결해서 사용)
+demo/annotations
+demo/train2017

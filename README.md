@@ -5,6 +5,27 @@ COCO 2017 train 이미지 10,000장의 라벨을 MongoDB에 저장하고, Elasti
 
 ![검색 결과 화면](docs/screenshots/02-results.jpg)
 
+## 기존 프로젝트를 보완한 버전입니다
+
+원래 프로젝트는 주피터 노트북(`prac.ipynb`) 하나에 적재, 색인, 검색, 결과 표시가 모두 들어 있었고, 결과는 matplotlib 그림으로만 볼 수 있었습니다. 원래 코드는 [`demo/`](demo/)에 담아 두었습니다.
+
+원래 것을 그대로 쓴 부분
+
+- MongoDB 구조: `image_db`의 `image_data`, `label`, `image_label` 컬렉션 3개와 각 문서의 필드
+- 적재 로직: COCO annotation에서 앞 N장 선택, 라벨 80개를 먼저 저장, 이미지와 매핑의 중복 삽입 방지
+- 색인 로직: 이미지별 라벨을 모아 `{mongo_id, file_name, image_path, labels}` 문서로 저장
+- Elasticsearch 인덱스 이름(`image_search_index`)과 매핑
+
+보완한 부분
+
+- 화면 분리: matplotlib 그림 대신 React 웹 화면 (라벨 색인, 한국어 입력, 자동완성, 더 보기, 상세 패널)
+- API화: 노트북 셀로 하던 검색을 FastAPI API로 바꿈
+- 디자인: 흰색 바탕에 하늘색·남색 포인트
+- 셀에 적혀 있던 Elasticsearch 비밀번호를 `backend/.env`로 뺌
+- 노트북 셀을 실행 인자가 있는 스크립트로 옮기고, 색인 문서 id를 `mongo_id`로 지정해 다시 실행해도 겹치지 않게 함
+- 검색 쿼리: 원래 `{"match": {"labels": "dog"}}`는 `labels`가 text 필드라 단어 단위로 비교해서, `dog`를 찾으면 `hot dog` 사진도 함께 나왔습니다. 지금은 `match_phrase`로 후보를 좁힌 뒤, 검색할 때만 쓰는 runtime 필드로 라벨 값이 정확히 같은 문서만 남깁니다. 바꾼 뒤 라벨 80개 모두 검색 결과 수가 MongoDB의 라벨별 사진 수와 같은 것을 확인했습니다.
+- 저장소를 받아 바로 돌려 볼 수 있도록 샘플 200장과 COCO 내려받기 스크립트를 추가
+
 ## 구조
 
 ```mermaid
@@ -71,6 +92,9 @@ image-search-system/
 │   ├── index_to_elasticsearch.py  # MongoDB → Elasticsearch
 │   ├── download_coco.py           # COCO annotation과 앞 N장 이미지 내려받기
 │   └── make_sample.py             # 저장소에 넣은 샘플을 만든 스크립트
+├── demo/
+│   ├── prac.ipynb           # 원래 프로젝트 노트북 (비밀번호만 환경변수로 바꿈)
+│   └── README.md
 ├── data/sample/
 │   ├── annotations/instances_sample.json  # 앞 200장의 annotation (적재에 필요한 필드만)
 │   └── images/                            # 앞 200장 이미지 (약 31MB)
@@ -162,6 +186,10 @@ python scripts/index_to_elasticsearch.py --recreate
 
 그다음 `backend/.env`의 `IMAGE_DIR`를 `data/coco/train2017`로 바꾸고 백엔드를 다시 실행합니다. 원래 노트북의 실행 결과는 이미지 10,000장, 매핑 28,555건이었습니다.
 
+### 원래 노트북(demo) 실행하기
+
+`demo/prac.ipynb`는 원래 버전입니다. 위에서 받은 COCO 데이터를 `demo/`에 연결하고 `ES_PASSWORD` 환경변수를 넣은 뒤 주피터로 엽니다. 자세한 순서는 [demo/README.md](demo/README.md)에 있습니다.
+
 ## API
 
 | 메서드 | 경로 | 설명 |
@@ -171,14 +199,6 @@ python scripts/index_to_elasticsearch.py --recreate
 | GET | `/api/search?label=dog&page=1&size=24` | 라벨로 검색 |
 | GET | `/api/images/{mongo_id}` | 사진 한 장의 MongoDB 정보와 라벨 |
 | GET | `/images/{file_name}` | 이미지 파일 (`IMAGE_DIR`에서 읽음) |
-
-## 원래 노트북과 달라진 점
-
-- 적재와 색인 로직(앞 N장 선택, 라벨 먼저 저장, 중복 삽입 방지, 이미지별 라벨 모으기)은 노트북 코드를 그대로 스크립트로 옮겼습니다.
-- 노트북에 직접 적혀 있던 Elasticsearch 비밀번호는 `backend/.env`로 뺐습니다.
-- 색인 스크립트는 문서 id를 `mongo_id`로 지정해서, 다시 실행해도 문서가 겹치지 않습니다.
-- 검색 쿼리를 바꿨습니다. 노트북은 `{"match": {"labels": "dog"}}`였는데, `labels`가 text 필드라 단어 단위로 비교하기 때문에 `dog`를 찾으면 `hot dog` 사진도 함께 나왔습니다. 지금은 `match_phrase`로 후보를 좁힌 뒤, 검색할 때만 쓰는 runtime 필드로 라벨 값이 정확히 같은 문서만 남깁니다. 인덱스 매핑은 그대로입니다. 바꾼 뒤 라벨 80개 모두 검색 결과 수가 MongoDB의 라벨별 사진 수와 같은 것을 확인했습니다.
-- matplotlib으로 10장을 그리던 부분은 웹 화면으로 바꿨습니다.
 
 ## 한계
 
